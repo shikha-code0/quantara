@@ -1,0 +1,92 @@
+const API_BASE = "/api";
+
+async function request(path, options = {}) {
+  const config = {
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+    ...options,
+  };
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, config);
+  } catch (networkErr) {
+    throw new Error(
+      "Cannot reach the QUANTARA backend API (http://127.0.0.1:8000). Verify the FastAPI server is running."
+    );
+  }
+
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      detail = body.detail || body.message || detail;
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new Error(detail);
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    return response.json();
+  }
+  return response.text();
+}
+
+export const api = {
+  getHealth: () => request("/health"),
+  getOverview: () => request("/overview"),
+
+  // Simulations
+  getTemplates: () => request("/simulations/templates"),
+  resetEnvironment: () => request("/simulations/reset", { method: "POST" }),
+  listSimulations: () => request("/simulations"),
+  getSimulation: (id) => request(`/simulations/${id}`),
+  createSimulation: (payload) =>
+    request("/simulations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  injectChaos: (runId, eventType, severity = null) =>
+    request(`/simulations/${runId}/inject`, {
+      method: "POST",
+      body: JSON.stringify({ event_type: eventType, severity }),
+    }),
+  deleteSimulation: (runId) => request(`/simulations/${runId}`, { method: "DELETE" }),
+
+  // Agents
+  getAgentArchitecture: () => request("/agents/architecture"),
+
+  // Failure Analysis
+  getLatestFailureAnalysis: () => request("/analysis/failures"),
+  getFailureAnalysis: (runId) => request(`/analysis/failures/${runId}`),
+
+  // Agent Arena
+  listComparisons: () => request("/arena/comparisons"),
+  compareAgents: (payload) =>
+    request("/arena/compare", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // Adaptive Intelligence
+  getAdaptiveInsights: () => request("/adaptive/insights"),
+  generateAdaptiveScenario: () => request("/adaptive/generate", { method: "POST" }),
+  executeAdaptiveScenario: (recommendationId) =>
+    request("/adaptive/execute", {
+      method: "POST",
+      body: JSON.stringify({ recommendation_id: recommendationId }),
+    }),
+
+  // Reports
+  listReports: () => request("/reports"),
+  getReport: (reportId) => request(`/reports/${reportId}`),
+  generateReport: (runId, comparisonId = null) => {
+    const query = comparisonId ? `?comparison_id=${encodeURIComponent(comparisonId)}` : "";
+    return request(`/reports/generate/${runId}${query}`, { method: "POST" });
+  },
+  exportReportUrl: (reportId) => `${API_BASE}/reports/${reportId}/export`,
+};

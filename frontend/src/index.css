@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --scrollbar-track: #0c1222;
+  --scrollbar-thumb: #2b3b60;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: #8B5CF6;
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 6px;
+  }
+}
+
+html,
+body {
+  background-color: #080B16;
+  color: #F8FAFC;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+}
+
+/* Subtle cyber-laboratory grid canvas */
+.lab-grid-bg {
+  background-color: #080B16;
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(139, 92, 246, 0.12), transparent 34%),
+    radial-gradient(circle at 88% 12%, rgba(34, 211, 238, 0.08), transparent 30%),
+    linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+}
+
+@layer components {
+  .glass-card {
+    @apply rounded-2xl border border-quantara-border/80 bg-[#151D32]/80 backdrop-blur-md transition-colors duration-200;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 30px rgba(0, 0, 0, 0.25);
+  }
+
+  .glass-card-hover {
+    @apply glass-card hover:border-quantara-violet/50;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#3B82F6] px-4 py-2.5 text-sm font-semibold text-white transition duration-200 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+    box-shadow: 0 0 20px -6px rgba(139, 92, 246, 0.55);
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-quantara-border bg-[#101629] px-4 py-2.5 text-sm font-medium text-[#F8FAFC] transition duration-200 hover:border-quantara-cyan/50 hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-sm font-medium text-rose-200 transition duration-200 hover:bg-rose-500/25 active:scale-[0.98];
+  }
+
+  .input-field {
+    @apply w-full rounded-xl border border-quantara-border bg-[#0D1324] px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#64748B] outline-none transition focus:border-quantara-cyan/60 focus:ring-2 focus:ring-quantara-cyan/20;
+  }
+}
+
+/* Native <dialog> scroll containment best practices */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(8, 11, 22, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+/* React Flow theme polish */
+.react-flow__attribution {
+  display: none !important;
+}
+.react-flow__controls {
+  background: #101629 !important;
+  border: 1px solid #23304F !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+}
+.react-flow__controls-button {
+  background: #101629 !important;
+  border-bottom: 1px solid #23304F !important;
+  fill: #94A3B8 !important;
+}
+.react-flow__controls-button:hover {
+  background: #151D32 !important;
+  fill: #F8FAFC !important;
+}
+
+@media print {
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+  body,
+  .lab-grid-bg {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .glass-card {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+}
