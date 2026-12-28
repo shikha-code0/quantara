@@ -1,4 +1,5 @@
-const API_BASE = "/api";
+const rawBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/$/, "");
+const API_BASE = rawBase ? `${rawBase}/api` : "/api";
 
 async function request(path, options = {}) {
   const config = {
@@ -14,7 +15,7 @@ async function request(path, options = {}) {
     response = await fetch(`${API_BASE}${path}`, config);
   } catch (networkErr) {
     throw new Error(
-      "Cannot reach the QUANTARA backend API (http://127.0.0.1:8000). Verify the FastAPI server is running."
+      "Cannot reach the QUANTARA backend API. Verify the FastAPI server is running and CORS/API URL settings are correct."
     );
   }
 

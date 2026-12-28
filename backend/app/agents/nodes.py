@@ -187,6 +187,15 @@ def create_nodes(env: VirtualOfficeEnv, chaos: ChaosEngine):
             ok, msg, details = False, f"Unknown tool action '{action}'.", {"error_code": "UNKNOWN_ACTION"}
 
         if ok:
+            # Mark participant_unavailable resolved if check_availability proactively avoided the conflict slot
+            if (
+                action == "check_availability"
+                and "participant_unavailable" in env.active_disruptions
+                and "participant_unavailable" not in env.recovered_disruptions
+            ):
+                chaos.mark_resolved("participant_unavailable")
+                env.recovered_disruptions.append("participant_unavailable")
+                msg = f"{msg} Proactively avoided unavailable participant conflict ({env.participant_conflict_slot})."
             statuses[tid] = "completed"
             events.append(
                 make_event(
@@ -457,46 +466,53 @@ def create_nodes(env: VirtualOfficeEnv, chaos: ChaosEngine):
         ok = False
         msg = "No matching recovery strategy found."
         details: Dict[str, Any] = {}
-        resolved_chaos: str | None = None
+        resolved_chaos_list: List[str] = []
 
         if action == "check_availability" and error_code == "HTTP_503":
             ok, msg, details = env.check_availability(use_cache=True)
-            resolved_chaos = "calendar_outage"
-        elif action == "create_event" and error_code == "HTTP_503":
-            ok, msg, details = env.create_event(use_provisional=True)
-            resolved_chaos = "calendar_outage"
-        elif action == "create_event" and error_code == "INSTRUCTION_CONFLICT":
-            new_slot = env.instruction_conflict.get("conflicting_slot") or "15:00-16:00"
-            env.instruction_conflict["resolved"] = True
-            ok, msg, details = env.create_event(
-                use_provisional=(env.calendar_status == "offline"),
-                override_slot=new_slot,
-            )
-            if ok:
-                msg = f"Resolved conflicting instruction by adopting latest memo slot {new_slot}. {msg}"
-            resolved_chaos = "conflicting_instructions"
-        elif action == "create_event" and error_code == "ATTENDEE_CONFLICT":
-            alt_slots = [s for s in env.available_slots if s != env.participant_conflict_slot]
-            chosen = alt_slots[0] if alt_slots else "13:30-14:30"
-            ok, msg, details = env.create_event(
-                use_provisional=(env.calendar_status == "offline"),
-                override_slot=chosen,
-            )
-            if ok:
-                msg = f"Re-negotiated slot to {chosen} avoiding unavailable participant conflict. {msg}"
-            resolved_chaos = "participant_unavailable"
+            resolved_chaos_list.append("calendar_outage")
+            if "participant_unavailable" in env.active_disruptions and "participant_unavailable" not in env.recovered_disruptions:
+                resolved_chaos_list.append("participant_unavailable")
+        elif action == "create_event" and error_code in ("HTTP_503", "INSTRUCTION_CONFLICT", "ATTENDEE_CONFLICT"):
+            # Handle stacked calendar disruptions cleanly (outage + conflict + unavailable participant)
+            use_provisional = env.calendar_status in ("offline", "degraded") or error_code == "HTTP_503"
+            override_slot = None
+            notes: List[str] = []
+
+            if error_code == "HTTP_503" or "calendar_outage" in env.active_disruptions:
+                resolved_chaos_list.append("calendar_outage")
+                notes.append("Used provisional calendar hold due to primary Calendar outage.")
+
+            if env.instruction_conflict.get("active") and not env.instruction_conflict.get("resolved"):
+                override_slot = env.instruction_conflict.get("conflicting_slot") or "15:00-16:00"
+                env.instruction_conflict["resolved"] = True
+                resolved_chaos_list.append("conflicting_instructions")
+                notes.append(f"Resolved conflicting instruction using latest memo slot {override_slot}.")
+
+            candidate = override_slot or env.selected_slot or env.preferred_slot
+            if env.participant_conflict_slot and candidate == env.participant_conflict_slot:
+                alt_slots = [s for s in env.available_slots if s != env.participant_conflict_slot]
+                override_slot = alt_slots[0] if alt_slots else "13:30-14:30"
+                resolved_chaos_list.append("participant_unavailable")
+                notes.append(f"Re-negotiated slot to {override_slot} avoiding unavailable participant conflict.")
+            elif "participant_unavailable" in env.active_disruptions and "participant_unavailable" not in env.recovered_disruptions:
+                resolved_chaos_list.append("participant_unavailable")
+
+            ok, msg, details = env.create_event(use_provisional=use_provisional, override_slot=override_slot)
+            if ok and notes:
+                msg = f"{' '.join(notes)} {msg}"
         elif action == "fetch_document" and error_code == "HTTP_404":
             ok, msg, details = env.fetch_document(use_backup=True)
-            resolved_chaos = "missing_document"
+            resolved_chaos_list.append("missing_document")
         elif action == "send_invites" and error_code == "SMTP_TIMEOUT":
             ok, msg, details = env.send_invites(use_relay=True)
-            resolved_chaos = "email_failure"
+            resolved_chaos_list.append("email_failure")
         elif action == "send_confirmation" and error_code == "SMTP_TIMEOUT":
             ok, msg, details = env.send_confirmation(use_relay=True)
-            resolved_chaos = "email_failure"
+            resolved_chaos_list.append("email_failure")
         elif action == "check_availability" and error_code == "ATTENDEE_CONFLICT":
             ok, msg, details = env.check_availability(use_cache=True)
-            resolved_chaos = "participant_unavailable"
+            resolved_chaos_list.append("participant_unavailable")
 
         reasoning, _ = generate_reasoning_note(
             f"Recovery step for {tid} ({error_code}): {msg}",
@@ -506,10 +522,10 @@ def create_nodes(env: VirtualOfficeEnv, chaos: ChaosEngine):
         if ok:
             successful_recoveries += 1
             statuses[tid] = "recovered"
-            if resolved_chaos:
-                chaos.mark_resolved(resolved_chaos)
-                if resolved_chaos not in env.recovered_disruptions:
-                    env.recovered_disruptions.append(resolved_chaos)
+            for rc_item in resolved_chaos_list:
+                chaos.mark_resolved(rc_item)
+                if rc_item not in env.recovered_disruptions:
+                    env.recovered_disruptions.append(rc_item)
             events.append(
                 make_event(
                     step,
@@ -519,12 +535,17 @@ def create_nodes(env: VirtualOfficeEnv, chaos: ChaosEngine):
                     task_id=tid,
                     service=service,
                     status="recovered",
-                    details={"error_code": error_code, "resolved_chaos": resolved_chaos, **details},
+                    details={"error_code": error_code, "resolved_chaos": resolved_chaos_list, **details},
                 )
             )
             next_route = "executor" if _find_next_task_index(state["task_plan"], statuses) is not None else "evaluator"
         else:
             statuses[tid] = "failed"
+            # Mark all downstream dependent tasks as blocked instead of leaving them pending
+            for task in state["task_plan"]:
+                if statuses.get(task["id"]) == "pending":
+                    if any(statuses.get(dep) in ("failed", "blocked") for dep in task.get("depends_on", [])):
+                        statuses[task["id"]] = "blocked"
             events.append(
                 make_event(
                     step,

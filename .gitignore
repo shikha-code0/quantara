@@ -14,7 +14,9 @@ env/
 # Environment & secrets
 .env
 backend/.env
+frontend/.env
 frontend/.env.local
+frontend/.env.*.local
 
 # Node / Vite
 node_modules/

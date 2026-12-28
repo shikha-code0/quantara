@@ -1,5 +1,5 @@
 """
-Agent Arena Comparison Service for QUANTARA.
+Agent Arena Comparison Service for QUANTARA (MongoDB Atlas edition).
 
 Executes Baseline Agent and Recovery-Enabled Agent under IDENTICAL conditions:
 - Same objective
@@ -10,14 +10,14 @@ Executes Baseline Agent and Recovery-Enabled Agent under IDENTICAL conditions:
 
 from typing import Any, Dict, List
 import uuid
-from sqlalchemy.orm import Session
+from pymongo.database import Database
 
-from app.database.models import ArenaComparison, SimulationRun
+from app.database.models import ensure_iso, utc_now
 from app.simulation.controller import controller
 
 
 def run_arena_comparison(
-    db: Session,
+    db: Database,
     *,
     objective: str,
     template_id: str | None = "client_meeting",
@@ -25,7 +25,6 @@ def run_arena_comparison(
     chaos_events: List[Dict[str, Any]] | None = None,
     is_sample: bool = False,
 ) -> Dict[str, Any]:
-    # Default to two realistic disruptions if none specified so the comparison tests resilience
     effective_chaos = chaos_events or [
         {"event_type": "calendar_outage", "trigger_step": 1},
         {"event_type": "missing_document", "trigger_step": 2},
@@ -53,84 +52,84 @@ def run_arena_comparison(
         is_sample=is_sample,
     )
 
-    delta = round(recovery_run.resilience_score - baseline_run.resilience_score, 2)
+    delta = round(recovery_run["resilience_score"] - baseline_run["resilience_score"], 2)
     if delta > 0:
         winner = "Recovery-Enabled Agent"
         summary = (
             f"Under identical chaos conditions ({len(effective_chaos)} disruption(s)), the Recovery-Enabled Agent "
-            f"achieved a Resilience Score of {recovery_run.resilience_score}/100 vs {baseline_run.resilience_score}/100 "
-            f"for the Baseline Agent (+{delta} points), completing {recovery_run.completed_tasks}/{recovery_run.total_tasks} "
-            f"tasks compared to {baseline_run.completed_tasks}/{baseline_run.total_tasks}."
+            f"achieved a Resilience Score of {recovery_run['resilience_score']}/100 vs {baseline_run['resilience_score']}/100 "
+            f"for the Baseline Agent (+{delta} points), completing {recovery_run['completed_tasks']}/{recovery_run['total_tasks']} "
+            f"tasks compared to {baseline_run['completed_tasks']}/{baseline_run['total_tasks']}."
         )
     elif delta < 0:
         winner = "Baseline Agent"
         summary = (
-            f"Baseline Agent scored {baseline_run.resilience_score}/100 vs {recovery_run.resilience_score}/100 "
+            f"Baseline Agent scored {baseline_run['resilience_score']}/100 vs {recovery_run['resilience_score']}/100 "
             f"for Recovery-Enabled Agent ({delta} points)."
         )
     else:
         winner = "Tie"
         summary = (
-            f"Both agents achieved identical Resilience Scores ({baseline_run.resilience_score}/100) "
+            f"Both agents achieved identical Resilience Scores ({baseline_run['resilience_score']}/100) "
             "under the selected configuration."
         )
 
-    comparison = ArenaComparison(
-        id=str(uuid.uuid4()),
-        objective=objective,
-        difficulty=difficulty,
-        chaos_events=effective_chaos,
-        baseline_run_id=baseline_run.id,
-        recovery_run_id=recovery_run.id,
-        winner=winner,
-        score_delta=delta,
-        summary=summary,
-        is_sample=is_sample,
-    )
-    db.add(comparison)
-    db.commit()
-    db.refresh(comparison)
+    comp_id = str(uuid.uuid4())
+    comparison_doc = {
+        "_id": comp_id,
+        "id": comp_id,
+        "objective": objective,
+        "difficulty": difficulty,
+        "chaos_events": effective_chaos,
+        "baseline_run_id": baseline_run["id"],
+        "recovery_run_id": recovery_run["id"],
+        "winner": winner,
+        "score_delta": delta,
+        "summary": summary,
+        "is_sample": is_sample,
+        "created_at": utc_now(),
+    }
+    db.arena_comparisons.insert_one(comparison_doc)
+    return serialize_comparison(db, comparison_doc)
 
-    return serialize_comparison(db, comparison)
 
+def serialize_comparison(db: Database, comparison: Dict[str, Any]) -> Dict[str, Any]:
+    baseline = db.simulation_runs.find_one({"_id": comparison["baseline_run_id"]})
+    recovery = db.simulation_runs.find_one({"_id": comparison["recovery_run_id"]})
 
-def serialize_comparison(db: Session, comparison: ArenaComparison) -> Dict[str, Any]:
-    baseline = db.query(SimulationRun).filter(SimulationRun.id == comparison.baseline_run_id).first()
-    recovery = db.query(SimulationRun).filter(SimulationRun.id == comparison.recovery_run_id).first()
-
-    def _run_metrics(r: SimulationRun | None) -> Dict[str, Any]:
+    def _run_metrics(r: Dict[str, Any] | None) -> Dict[str, Any]:
         if not r:
             return {}
         return {
-            "id": r.id,
-            "agent_type": r.agent_type,
-            "status": r.status,
-            "resilience_score": r.resilience_score,
-            "task_completion_score": r.task_completion_score,
-            "recovery_success_score": r.recovery_success_score,
-            "state_preservation_score": r.state_preservation_score,
-            "repetition_avoidance_score": r.repetition_avoidance_score,
-            "resource_efficiency_score": r.resource_efficiency_score,
-            "score_interpretation": r.score_interpretation,
-            "completed_tasks": r.completed_tasks,
-            "total_tasks": r.total_tasks,
-            "total_failures": r.total_failures,
-            "successful_recoveries": r.successful_recoveries,
-            "repeated_actions": r.repeated_actions,
-            "tool_calls": r.tool_calls,
-            "execution_time_ms": r.execution_time_ms,
+            "id": r["id"],
+            "agent_type": r["agent_type"],
+            "status": r["status"],
+            "resilience_score": r["resilience_score"],
+            "task_completion_score": r["task_completion_score"],
+            "recovery_success_score": r["recovery_success_score"],
+            "state_preservation_score": r["state_preservation_score"],
+            "repetition_avoidance_score": r["repetition_avoidance_score"],
+            "resource_efficiency_score": r["resource_efficiency_score"],
+            "score_interpretation": r["score_interpretation"],
+            "completed_tasks": r["completed_tasks"],
+            "total_tasks": r["total_tasks"],
+            "total_failures": r["total_failures"],
+            "successful_recoveries": r["successful_recoveries"],
+            "repeated_actions": r["repeated_actions"],
+            "tool_calls": r["tool_calls"],
+            "execution_time_ms": r["execution_time_ms"],
         }
 
     return {
-        "id": comparison.id,
-        "objective": comparison.objective,
-        "difficulty": comparison.difficulty,
-        "chaos_events": comparison.chaos_events,
-        "winner": comparison.winner,
-        "score_delta": comparison.score_delta,
-        "summary": comparison.summary,
-        "is_sample": comparison.is_sample,
-        "created_at": comparison.created_at.isoformat(),
+        "id": comparison["id"],
+        "objective": comparison["objective"],
+        "difficulty": comparison["difficulty"],
+        "chaos_events": comparison.get("chaos_events", []),
+        "winner": comparison["winner"],
+        "score_delta": comparison["score_delta"],
+        "summary": comparison["summary"],
+        "is_sample": comparison.get("is_sample", False),
+        "created_at": ensure_iso(comparison.get("created_at")),
         "baseline": _run_metrics(baseline),
         "recovery_enabled": _run_metrics(recovery),
     }

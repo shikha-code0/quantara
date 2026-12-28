@@ -1,11 +1,12 @@
-"""Simulation Lab & Live Simulation API endpoints."""
+"""Simulation Lab & Live Simulation API endpoints (MongoDB Atlas edition)."""
 
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from pymongo import DESCENDING
+from pymongo.database import Database
 
 from app.database.connection import get_db
-from app.database.models import SimulationRun
+from app.database.models import strip_mongo_id
 from app.schemas.simulation import (
     CreateSimulationRequest,
     InjectChaosRequest,
@@ -48,12 +49,18 @@ def reset_environment():
 
 
 @router.get("", response_model=List[SimulationSummaryOut])
-def list_simulations(db: Session = Depends(get_db)):
-    return db.query(SimulationRun).order_by(SimulationRun.created_at.desc()).all()
+def list_simulations(db: Database = Depends(get_db)):
+    docs = list(
+        db.simulation_runs.find(
+            {},
+            {"_id": 0, "events": 0, "chaos_events": 0, "initial_env_state": 0, "final_env_state": 0},
+        ).sort("created_at", DESCENDING)
+    )
+    return docs
 
 
 @router.post("", response_model=SimulationDetailOut, status_code=201)
-def create_and_run_simulation(payload: CreateSimulationRequest, db: Session = Depends(get_db)):
+def create_and_run_simulation(payload: CreateSimulationRequest, db: Database = Depends(get_db)):
     try:
         run = controller.execute_simulation(
             db,
@@ -73,22 +80,22 @@ def create_and_run_simulation(payload: CreateSimulationRequest, db: Session = De
 
 
 @router.get("/{run_id}", response_model=SimulationDetailOut)
-def get_simulation(run_id: str, db: Session = Depends(get_db)):
-    run = db.query(SimulationRun).filter(SimulationRun.id == run_id).first()
-    if not run:
+def get_simulation(run_id: str, db: Database = Depends(get_db)):
+    doc = db.simulation_runs.find_one({"_id": run_id})
+    if not doc:
         raise HTTPException(status_code=404, detail=f"Simulation '{run_id}' not found.")
-    return run
+    return strip_mongo_id(doc)
 
 
 @router.post("/{run_id}/inject", response_model=SimulationDetailOut)
-def inject_chaos_event(run_id: str, payload: InjectChaosRequest, db: Session = Depends(get_db)):
-    run = db.query(SimulationRun).filter(SimulationRun.id == run_id).first()
-    if not run:
+def inject_chaos_event(run_id: str, payload: InjectChaosRequest, db: Database = Depends(get_db)):
+    doc = db.simulation_runs.find_one({"_id": run_id})
+    if not doc:
         raise HTTPException(status_code=404, detail=f"Simulation '{run_id}' not found.")
     try:
         updated = controller.inject_chaos_and_rerun(
             db,
-            run=run,
+            run=strip_mongo_id(doc),
             event_type=payload.event_type,
             severity=payload.severity,
         )
@@ -98,10 +105,13 @@ def inject_chaos_event(run_id: str, payload: InjectChaosRequest, db: Session = D
 
 
 @router.delete("/{run_id}")
-def delete_simulation(run_id: str, db: Session = Depends(get_db)):
-    run = db.query(SimulationRun).filter(SimulationRun.id == run_id).first()
-    if not run:
+def delete_simulation(run_id: str, db: Database = Depends(get_db)):
+    doc = db.simulation_runs.find_one({"_id": run_id})
+    if not doc:
         raise HTTPException(status_code=404, detail=f"Simulation '{run_id}' not found.")
-    db.delete(run)
-    db.commit()
+    db.arena_comparisons.delete_many(
+        {"$or": [{"baseline_run_id": run_id}, {"recovery_run_id": run_id}]}
+    )
+    db.evaluation_reports.delete_many({"run_id": run_id})
+    db.simulation_runs.delete_one({"_id": run_id})
     return {"deleted": True, "id": run_id}

@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     DEBUG: bool = True
 
     DATABASE_URL: str = "sqlite:///./quantara.db"
+    MONGODB_URI: str = ""
+    MONGODB_DB_NAME: str = "quantara"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # LLM Provider Configuration ("none" | "openai" | "gemini")

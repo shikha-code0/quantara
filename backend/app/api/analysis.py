@@ -1,35 +1,37 @@
-"""Failure Analysis & NetworkX Dependency Graph API endpoints."""
+"""Failure Analysis & NetworkX Dependency Graph API endpoints (MongoDB Atlas edition)."""
 
 from collections import Counter
+from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from pymongo import DESCENDING
+from pymongo.database import Database
 
 from app.database.connection import get_db
-from app.database.models import ExecutionEvent, SimulationRun
+from app.database.models import ensure_iso
 from app.simulation.chaos_engine import CHAOS_MAP
 from app.simulation.dependency_graph import build_dependency_graph
 
 router = APIRouter(prefix="/api/analysis", tags=["Failure Analysis"])
 
 
-def _build_run_analysis(run: SimulationRun):
+def _build_run_analysis(run: Dict[str, Any]):
     events_list = [
         {
-            "id": e.id,
-            "step_number": e.step_number,
-            "agent_name": e.agent_name,
-            "event_type": e.event_type,
-            "task_id": e.task_id,
-            "service": e.service,
-            "status": e.status,
-            "message": e.message,
-            "details": e.details,
-            "timestamp": e.timestamp.isoformat(),
+            "id": e.get("id", idx + 1),
+            "step_number": e["step_number"],
+            "agent_name": e["agent_name"],
+            "event_type": e["event_type"],
+            "task_id": e.get("task_id"),
+            "service": e.get("service"),
+            "status": e.get("status", "info"),
+            "message": e["message"],
+            "details": e.get("details") or {},
+            "timestamp": ensure_iso(e.get("timestamp")),
         }
-        for e in run.events
+        for idx, e in enumerate(run.get("events", []))
     ]
-    task_statuses = (run.metrics_breakdown or {}).get("task_statuses", {})
-    graph = build_dependency_graph(run.task_plan or [], task_statuses, events_list)
+    task_statuses = (run.get("metrics_breakdown") or {}).get("task_statuses", {})
+    graph = build_dependency_graph(run.get("task_plan") or [], task_statuses, events_list)
 
     failed_events = [e for e in events_list if e["event_type"] in ("failure", "chaos", "retry", "recovery")]
     category_counts = Counter(
@@ -40,28 +42,29 @@ def _build_run_analysis(run: SimulationRun):
 
     suggestions = []
     seen_codes = set()
-    for ce in run.chaos_events:
-        if ce.event_type in CHAOS_MAP and ce.event_type not in seen_codes:
-            seen_codes.add(ce.event_type)
-            cdef = CHAOS_MAP[ce.event_type]
+    for ce in run.get("chaos_events", []):
+        et = ce["event_type"]
+        if et in CHAOS_MAP and et not in seen_codes:
+            seen_codes.add(et)
+            cdef = CHAOS_MAP[et]
             suggestions.append({
-                "chaos_type": ce.event_type,
+                "chaos_type": et,
                 "label": cdef["label"],
-                "resolved": ce.resolved,
+                "resolved": bool(ce.get("resolved", False)),
                 "category": cdef["category"],
                 "suggestion": cdef["recovery_hint"],
             })
 
     return {
-        "run_id": run.id,
-        "objective": run.objective,
-        "agent_type": run.agent_type,
-        "difficulty": run.difficulty,
-        "status": run.status,
-        "is_sample": run.is_sample,
-        "resilience_score": run.resilience_score,
-        "total_failures": run.total_failures,
-        "successful_recoveries": run.successful_recoveries,
+        "run_id": run["id"],
+        "objective": run["objective"],
+        "agent_type": run["agent_type"],
+        "difficulty": run["difficulty"],
+        "status": run["status"],
+        "is_sample": run.get("is_sample", False),
+        "resilience_score": run["resilience_score"],
+        "total_failures": run["total_failures"],
+        "successful_recoveries": run["successful_recoveries"],
         "failure_categories": [
             {"category": k, "count": v} for k, v in category_counts.items()
         ],
@@ -73,21 +76,20 @@ def _build_run_analysis(run: SimulationRun):
 
 
 @router.get("/failures")
-def get_latest_failure_analysis(db: Session = Depends(get_db)):
-    # Prefer the most recent unrecovered/partial failure run so users immediately see blocked downstream DAG propagation
-    run_with_unrecovered = (
-        db.query(SimulationRun)
-        .filter(SimulationRun.status.in_(["failed", "partial_failure"]))
-        .order_by(SimulationRun.created_at.desc())
-        .first()
+def get_latest_failure_analysis(db: Database = Depends(get_db)):
+    run_with_unrecovered = db.simulation_runs.find_one(
+        {"status": {"$in": ["failed", "partial_failure"]}},
+        sort=[("created_at", DESCENDING)],
     )
-    run_with_fail = (
-        db.query(SimulationRun)
-        .filter(SimulationRun.total_failures > 0)
-        .order_by(SimulationRun.created_at.desc())
-        .first()
+    run_with_fail = db.simulation_runs.find_one(
+        {"total_failures": {"$gt": 0}},
+        sort=[("created_at", DESCENDING)],
     )
-    run = run_with_unrecovered or run_with_fail or db.query(SimulationRun).order_by(SimulationRun.created_at.desc()).first()
+    run = (
+        run_with_unrecovered
+        or run_with_fail
+        or db.simulation_runs.find_one({}, sort=[("created_at", DESCENDING)])
+    )
     if not run:
         return {
             "empty": True,
@@ -95,17 +97,21 @@ def get_latest_failure_analysis(db: Session = Depends(get_db)):
             "runs": [],
             "analysis": None,
         }
+
     all_runs = [
         {
-            "id": r.id,
-            "objective": r.objective,
-            "agent_type": r.agent_type,
-            "total_failures": r.total_failures,
-            "resilience_score": r.resilience_score,
-            "is_sample": r.is_sample,
-            "created_at": r.created_at.isoformat(),
+            "id": r["id"],
+            "objective": r["objective"],
+            "agent_type": r["agent_type"],
+            "total_failures": r["total_failures"],
+            "resilience_score": r["resilience_score"],
+            "is_sample": r.get("is_sample", False),
+            "created_at": ensure_iso(r.get("created_at")),
         }
-        for r in db.query(SimulationRun).order_by(SimulationRun.created_at.desc()).limit(20).all()
+        for r in db.simulation_runs.find(
+            {},
+            {"id": 1, "objective": 1, "agent_type": 1, "total_failures": 1, "resilience_score": 1, "is_sample": 1, "created_at": 1},
+        ).sort("created_at", DESCENDING).limit(20)
     ]
     return {
         "empty": False,
@@ -115,8 +121,8 @@ def get_latest_failure_analysis(db: Session = Depends(get_db)):
 
 
 @router.get("/failures/{run_id}")
-def get_failure_analysis_for_run(run_id: str, db: Session = Depends(get_db)):
-    run = db.query(SimulationRun).filter(SimulationRun.id == run_id).first()
+def get_failure_analysis_for_run(run_id: str, db: Database = Depends(get_db)):
+    run = db.simulation_runs.find_one({"_id": run_id})
     if not run:
         raise HTTPException(status_code=404, detail=f"Simulation '{run_id}' not found.")
     return _build_run_analysis(run)

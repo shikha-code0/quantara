@@ -102,7 +102,6 @@ export default function LiveSimulationPage() {
               value={simulation.id}
               onChange={(e) => {
                 navigate(`/live?runId=${e.target.value}`);
-                loadSimulation(e.target.value);
               }}
               className="input-field w-auto max-w-[260px] py-2 text-xs"
             >

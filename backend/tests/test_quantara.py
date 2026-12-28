@@ -109,3 +109,57 @@ def test_networkx_dependency_graph_blocked_downstream():
     assert graph["total_nodes"] == 6
     assert 0.0 <= graph["impact_score"] <= 100.0
     assert graph["impact_score"] == round(5 / 6 * 100, 1)
+
+
+def test_all_five_chaos_events_stacked_recovery():
+    """Regression test for BUG-01: stacked calendar_outage + conflicting_instructions."""
+    chaos_cfg = [
+        {"event_type": "calendar_outage", "trigger_step": 1},
+        {"event_type": "missing_document", "trigger_step": 1},
+        {"event_type": "conflicting_instructions", "trigger_step": 2},
+        {"event_type": "email_failure", "trigger_step": 4},
+        {"event_type": "participant_unavailable", "trigger_step": 1},
+    ]
+    env = VirtualOfficeEnv("Organize tomorrow's client meeting.")
+    chaos = ChaosEngine(chaos_cfg)
+    wf = build_agent_workflow(env, chaos)
+    state = wf.invoke({
+        "run_id": "test-all-five",
+        "objective": "Organize tomorrow's client meeting.",
+        "template_id": "client_meeting",
+        "agent_type": "recovery_enabled",
+        "difficulty": "hard",
+        "execution_mode": "deterministic_engine",
+        "step_number": 0,
+        "max_steps": 25,
+        "max_retries": 2,
+        "events": [],
+    })
+    assert all(v in ("completed", "recovered") for v in state["task_statuses"].values())
+    assert state["evaluation"]["resilience_score"] >= 90.0
+    assert all(ce["resolved"] for ce in chaos.events)
+    # BUG-04 check: both invite and confirmation use fallback relay while SMTP is degraded
+    assert len(env.queued_relays) == 2
+    assert len(env.emails_sent) == 0
+
+
+def test_participant_unavailable_proactive_resolution():
+    """Regression test for BUG-05: avoided participant conflict must be marked resolved."""
+    env = VirtualOfficeEnv("Organize tomorrow's client meeting.")
+    chaos = ChaosEngine([{"event_type": "participant_unavailable", "trigger_step": 1}])
+    wf = build_agent_workflow(env, chaos)
+    state = wf.invoke({
+        "run_id": "test-part",
+        "objective": "Organize tomorrow's client meeting.",
+        "template_id": "client_meeting",
+        "agent_type": "recovery_enabled",
+        "difficulty": "medium",
+        "execution_mode": "deterministic_engine",
+        "step_number": 0,
+        "max_steps": 25,
+        "max_retries": 2,
+        "events": [],
+    })
+    assert state["evaluation"]["resilience_score"] == 100.0
+    assert chaos.events[0]["resolved"] is True
+    assert env.selected_slot != "10:00-11:00"

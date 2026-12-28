@@ -258,6 +258,8 @@ class VirtualOfficeEnv:
                 "error_code": "SMTP_TIMEOUT",
                 "category": "Tool Communication",
             }
+        # Stay on fallback relay honestly while primary SMTP remains degraded
+        effective_relay = use_relay or (self.email_status == "degraded")
         has_schedule = bool(self.calendar_events or self.provisional_holds)
         has_invite = bool(self.emails_sent or self.queued_relays)
         if not has_schedule or not has_invite:
@@ -272,9 +274,9 @@ class VirtualOfficeEnv:
             "recipients": list(self.participants),
             "slot": self.selected_slot,
             "document": self.documents.get("active_document"),
-            "channel": "fallback_relay_queue" if use_relay else "primary_smtp",
+            "channel": "fallback_relay_queue" if effective_relay else "primary_smtp",
         }
-        if use_relay:
+        if effective_relay:
             self.queued_relays.append(record)
         else:
             self.emails_sent.append(record)

@@ -46,6 +46,12 @@ export default function ReportsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (runIdParam) {
+      setSelectedRunId(runIdParam);
+    }
+  }, [runIdParam]);
+
   const handleSelectReport = async (id) => {
     try {
       const detail = await api.getReport(id);
