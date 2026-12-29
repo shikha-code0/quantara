@@ -62,6 +62,14 @@ export default function AdaptiveIntelligencePage() {
 
   if (loading) return <LoadingState label="Analyzing historical failures for adaptive rules..." />;
   if (error) return <ErrorState message={error} onRetry={loadInsights} />;
+  if (!insights || typeof insights !== "object") {
+    return <ErrorState message="Received invalid adaptive insights data from the backend API." onRetry={loadInsights} />;
+  }
+
+  const weakAreas = Array.isArray(insights.weak_areas) ? insights.weak_areas : [];
+  const improvementHistory = Array.isArray(insights.improvement_history) ? insights.improvement_history : [];
+  const recommendations = Array.isArray(insights.recommendations) ? insights.recommendations : [];
+  const recommendedDifficulty = String(insights.recommended_global_difficulty || "medium").toUpperCase();
 
   return (
     <div className="space-y-6">
@@ -109,7 +117,7 @@ export default function AdaptiveIntelligencePage() {
         />
         <MetricCard
           label="Next Difficulty"
-          value={insights.recommended_global_difficulty.toUpperCase()}
+          value={recommendedDifficulty}
           sublabel="Rule-adjusted difficulty"
           icon={Target}
           accent="cyan"
@@ -124,10 +132,10 @@ export default function AdaptiveIntelligencePage() {
             Ranked by unresolved chaos events from SQLite logs
           </p>
           <div className="mt-4 space-y-3">
-            {(insights.weak_areas || []).length === 0 ? (
+            {weakAreas.length === 0 ? (
               <p className="text-sm text-quantara-muted">No chaos failure data collected yet.</p>
             ) : (
-              insights.weak_areas.map((w) => (
+              weakAreas.map((w) => (
                 <div key={w.rule_id} className="rounded-xl border border-quantara-border bg-[#0D1324] p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-white">{w.weak_area}</span>
@@ -152,7 +160,7 @@ export default function AdaptiveIntelligencePage() {
           <p className="mb-4 mt-1 text-xs text-quantara-muted">
             Resilience Score and Task Completion progression over recent evaluations
           </p>
-          <PerformanceChart data={insights.improvement_history || []} height={290} />
+          <PerformanceChart data={improvementHistory} height={290} />
         </div>
       </div>
 
@@ -160,7 +168,7 @@ export default function AdaptiveIntelligencePage() {
       <section className="glass-card p-6">
         <h2 className="text-base font-semibold text-white">Generated Adaptive Test Scenarios</h2>
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-          {(insights.recommendations || []).map((rec) => (
+          {recommendations.map((rec) => (
             <div key={rec.id} className="flex flex-col justify-between rounded-xl border border-quantara-border bg-[#0D1324] p-4">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">

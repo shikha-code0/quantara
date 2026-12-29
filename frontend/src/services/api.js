@@ -31,10 +31,12 @@ async function request(path, options = {}) {
   }
 
   const contentType = response.headers.get("content-type") || "";
-  if (contentType.includes("application/json")) {
-    return response.json();
+  if (!contentType.includes("application/json")) {
+    throw new Error(
+      `Expected JSON from the QUANTARA API (${API_BASE}${path}) but received "${contentType || "unknown"}". Check that VITE_API_BASE_URL points to your running FastAPI backend.`
+    );
   }
-  return response.text();
+  return response.json();
 }
 
 export const api = {

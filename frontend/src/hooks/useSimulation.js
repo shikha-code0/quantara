@@ -17,8 +17,9 @@ export function useSimulation(runId) {
 
   const loadRuns = useCallback(async () => {
     const list = await api.listSimulations();
-    setRuns(list);
-    return list;
+    const safeList = Array.isArray(list) ? list : [];
+    setRuns(safeList);
+    return safeList;
   }, []);
 
   const loadSimulation = useCallback(

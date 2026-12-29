@@ -22,13 +22,14 @@ const ICON_COLOR = {
 };
 
 export default function ActivityTimeline({ events = [], maxHeight = "440px" }) {
-  if (!events.length) {
+  const safeEvents = Array.isArray(events) ? events : [];
+  if (safeEvents.length === 0) {
     return <p className="text-sm text-quantara-muted">No execution events recorded yet.</p>;
   }
 
   return (
     <div className="space-y-3 overflow-y-auto pr-1" style={{ maxHeight }}>
-      {events.map((evt, idx) => {
+      {safeEvents.map((evt, idx) => {
         const Icon = EVENT_ICON[evt.event_type] || Info;
         const iconStyle = ICON_COLOR[evt.status] || ICON_COLOR.info;
         return (

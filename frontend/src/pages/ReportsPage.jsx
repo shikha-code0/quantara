@@ -25,13 +25,15 @@ export default function ReportsPage() {
     setError("");
     try {
       const [repList, runList] = await Promise.all([api.listReports(), api.listSimulations()]);
-      setReports(repList || []);
-      setRuns(runList || []);
-      if (!selectedRunId && runList?.length) {
-        setSelectedRunId(runIdParam || runList[0].id);
+      const safeReports = Array.isArray(repList) ? repList : [];
+      const safeRuns = Array.isArray(runList) ? runList : [];
+      setReports(safeReports);
+      setRuns(safeRuns);
+      if (!selectedRunId && safeRuns.length) {
+        setSelectedRunId(runIdParam || safeRuns[0].id);
       }
-      if (repList?.length) {
-        const detail = await api.getReport(repList[0].id);
+      if (safeReports.length) {
+        const detail = await api.getReport(safeReports[0].id);
         setActiveReport(detail);
       }
     } catch (err) {

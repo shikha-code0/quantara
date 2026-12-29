@@ -95,6 +95,11 @@ export default function AgentStudioPage() {
 
   if (loading) return <LoadingState label="Loading LangGraph agent architecture..." />;
   if (error) return <ErrorState message={error} onRetry={() => window.location.reload()} />;
+  if (!arch || typeof arch !== "object") {
+    return <ErrorState message="Received invalid agent architecture data from the backend API." onRetry={() => window.location.reload()} />;
+  }
+
+  const agentsList = Array.isArray(arch.agents) ? arch.agents : [];
 
   const modeInfo =
     EXECUTION_MODE_LABELS[arch.execution_mode] || EXECUTION_MODE_LABELS.deterministic_engine;
@@ -146,7 +151,7 @@ export default function AgentStudioPage() {
 
       {/* Individual Agent Cards */}
       <section className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {arch.agents.map((agent) => (
+        {agentsList.map((agent) => (
           <AgentCard key={agent.id} agent={agent} icon={AGENT_ICONS[agent.id] || Cpu} />
         ))}
       </section>

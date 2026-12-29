@@ -47,7 +47,7 @@ export default function AgentArenaPage() {
     setError("");
     try {
       const data = await api.listComparisons();
-      setComparisons(data || []);
+      setComparisons(Array.isArray(data) ? data : []);
       setSelectedIdx(0);
     } catch (err) {
       setError(err.message);

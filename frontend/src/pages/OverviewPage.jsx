@@ -45,6 +45,16 @@ export default function OverviewPage() {
 
   if (loading) return <LoadingState label="Loading QUANTARA laboratory overview..." />;
   if (error) return <ErrorState message={error} onRetry={fetchOverview} />;
+  if (!overview || typeof overview !== "object") {
+    return <ErrorState message="Received invalid overview data from the backend API." onRetry={fetchOverview} />;
+  }
+
+  const recentSimulations = Array.isArray(overview.recent_simulations)
+    ? overview.recent_simulations
+    : [];
+  const performanceSeries = Array.isArray(overview.performance_series)
+    ? overview.performance_series
+    : [];
 
   return (
     <div className="space-y-6">
@@ -144,7 +154,7 @@ export default function OverviewPage() {
               Inspect live trace →
             </button>
           </div>
-          <PerformanceChart data={overview.performance_series} />
+          <PerformanceChart data={performanceSeries} />
         </div>
 
         <div className="glass-card p-6">
@@ -192,7 +202,7 @@ export default function OverviewPage() {
           </button>
         </div>
 
-        {overview.recent_simulations.length === 0 ? (
+        {recentSimulations.length === 0 ? (
           <EmptyState
             title="No simulations recorded yet"
             description="Launch your first Virtual Office evaluation in the Simulation Lab."
@@ -204,7 +214,7 @@ export default function OverviewPage() {
           />
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {overview.recent_simulations.map((sim) => (
+            {recentSimulations.map((sim) => (
               <SimulationCard
                 key={sim.id}
                 sim={sim}

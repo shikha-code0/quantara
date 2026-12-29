@@ -11,7 +11,8 @@ import {
 } from "recharts";
 
 export default function PerformanceChart({ data = [], height = 280 }) {
-  if (!data.length) {
+  const safeData = Array.isArray(data) ? data : [];
+  if (safeData.length === 0) {
     return (
       <div className="flex h-[220px] items-center justify-center text-sm text-quantara-muted">
         Run simulations to visualize quantitative agent trends.
@@ -22,7 +23,7 @@ export default function PerformanceChart({ data = [], height = 280 }) {
   return (
     <div style={{ width: "100%", height }}>
       <ResponsiveContainer>
-        <AreaChart data={data} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
+        <AreaChart data={safeData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
           <defs>
             <linearGradient id="gradResilience" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="#8B5CF6" stopOpacity={0.42} />
